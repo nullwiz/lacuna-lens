@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Lacuna Lens">
+  <defs>
+    <radialGradient id="bg" cx="34%" cy="28%" r="76%">
+      <stop offset="0%" stop-color="#24323a"/>
+      <stop offset="62%" stop-color="#10171c"/>
+      <stop offset="100%" stop-color="#090d11"/>
+    </radialGradient>
+    <linearGradient id="lens" x1="12" y1="14" x2="51" y2="51">
+      <stop offset="0%" stop-color="#58e0ca"/>
+      <stop offset="52%" stop-color="#2fb8d2"/>
+      <stop offset="100%" stop-color="#7fa7ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <path d="M18 31.5a13.5 13.5 0 1 1 27 0 13.5 13.5 0 0 1-27 0Z" fill="none" stroke="url(#lens)" stroke-width="5.5"/>
+  <path d="m42.2 42.2 9.8 9.8" fill="none" stroke="#5ddbc8" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M24.5 30.5 31 25l7.7 8.1" fill="none" stroke="#dffcf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/>
+  <circle cx="24.5" cy="30.5" r="3.3" fill="#66e4cf"/>
+  <circle cx="31" cy="25" r="2.7" fill="#ecfffb"/>
+  <circle cx="38.7" cy="33.1" r="3.1" fill="#8eaeff"/>
+  <circle cx="31.5" cy="38" r="1.8" fill="#5ddbc8" opacity=".72"/>
+</svg>

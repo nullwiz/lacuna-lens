@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lacuna Lens</title>
+    <meta name="description" content="3D vector database explorer for ChromaDB and future vector stores.">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <aside class="sidebar" aria-label="Data source">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">L</div>
+          <div>
+            <h1>Lacuna Lens</h1>
+            <p>3D vector space explorer</p>
+          </div>
+        </div>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Source</span>
+            <button id="reset-demo" class="ghost-button" type="button">Demo</button>
+          </div>
+
+          <label class="field-label" for="source-kind">Adapter</label>
+          <select id="source-kind" class="field">
+            <option value="chroma" selected>ChromaDB HTTP</option>
+            <option value="demo">Synthetic vector set</option>
+            <option value="qdrant">Qdrant</option>
+            <option value="pinecone">Pinecone</option>
+            <option value="weaviate">Weaviate</option>
+            <option value="milvus">Milvus</option>
+            <option value="lancedb">LanceDB</option>
+          </select>
+
+          <div id="chroma-fields" class="stack hidden">
+            <label class="field-label" for="chroma-url">Chroma URL</label>
+            <input id="chroma-url" class="field" value="http://127.0.0.1:8001" spellcheck="false">
+
+            <div class="inline-fields">
+              <div>
+                <label class="field-label" for="tenant">Tenant</label>
+                <input id="tenant" class="field" value="default_tenant" spellcheck="false">
+              </div>
+              <div>
+                <label class="field-label" for="database">Database</label>
+                <input id="database" class="field" value="default_database" spellcheck="false">
+              </div>
+            </div>
+
+            <button id="connect" class="primary-button" type="button">Connect</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Collections</span>
+            <span id="collection-count" class="muted-pill">0</span>
+          </div>
+          <div id="collections" class="collection-list" role="list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Analysis</span>
+          </div>
+          <label class="field-label" for="record-limit">Record limit</label>
+          <input id="record-limit" class="field" type="number" min="100" max="200000" step="100" value="6000">
+
+          <label class="field-label" for="sample-size">Analysis sample</label>
+          <input id="sample-size" class="field" type="number" min="100" max="100000" step="100" value="12000">
+
+          <label class="field-label" for="projection-mode">Projection</label>
+          <select id="projection-mode" class="field">
+            <option value="pca">PCA 3D</option>
+            <option value="umap">UMAP-style</option>
+            <option value="pacmap">PaCMAP-style</option>
+            <option value="graph">Similarity graph</option>
+            <option value="variance">Variance axes</option>
+          </select>
+
+          <label class="field-label" for="density-radius">Density radius</label>
+          <input id="density-radius" class="slider" type="range" min="10" max="40" step="1" value="24">
+
+          <label class="field-label" for="point-size">Point size <span id="point-size-value" class="inline-value">8</span></label>
+          <input id="point-size" class="slider" type="range" min="1" max="64" step="1" value="8">
+
+          <label class="field-label" for="color-mode">Color</label>
+          <select id="color-mode" class="field">
+            <option value="cluster">Cluster</option>
+            <option value="density">Density</option>
+            <option value="gap">Gap score</option>
+          </select>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Filter</span>
+          </div>
+          <label class="field-label" for="search-query">Search</label>
+          <input id="search-query" class="field" placeholder="id, document, metadata" spellcheck="false">
+
+          <label class="field-label" for="metadata-filter">Metadata filter</label>
+          <input id="metadata-filter" class="field" placeholder="topic=topic-03" spellcheck="false">
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Compare</span>
+          </div>
+          <label class="field-label" for="compare-collection">Collection B</label>
+          <select id="compare-collection" class="field"></select>
+          <button id="compare" class="primary-button" type="button">Compare</button>
+          <div id="comparison-summary" class="compact-summary"></div>
+        </section>
+      </aside>
+
+      <main class="workbench">
+        <header class="topbar">
+          <div>
+            <div id="active-title" class="active-title">Synthetic vector set</div>
+            <div id="active-subtitle" class="active-subtitle">Ready</div>
+          </div>
+          <div class="toolbar">
+            <button id="theme-toggle" class="tool-button" type="button" title="Toggle light background">Light</button>
+            <button id="reload" class="tool-button" type="button" title="Reload current collection">Reload</button>
+            <button id="fit" class="tool-button" type="button" title="Fit view">Fit</button>
+            <button id="export-json" class="tool-button" type="button" title="Export compact binary analysis frame">Export</button>
+          </div>
+        </header>
+
+        <section class="viewport" aria-label="3D embedding viewport">
+          <canvas id="scene"></canvas>
+          <div class="viewport-overlay top-left">
+            <div class="metric">
+              <span id="metric-points">0</span>
+              <label>points</label>
+            </div>
+            <div class="metric">
+              <span id="metric-clusters">0</span>
+              <label>clusters</label>
+            </div>
+            <div class="metric">
+              <span id="metric-gaps">0</span>
+              <label>gaps</label>
+            </div>
+            <div class="metric">
+              <span id="metric-renderer">WebGL2</span>
+              <label>renderer</label>
+            </div>
+          </div>
+          <div id="hover-card" class="hover-card hidden"></div>
+          <div id="status" class="status-line">Drag to orbit. Shift-drag to pan. Wheel to zoom. Click a point to inspect.</div>
+        </section>
+      </main>
+
+      <aside class="inspector" aria-label="Inspector">
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Selected Vector</span>
+            <span id="selected-rank" class="muted-pill">none</span>
+          </div>
+          <div id="selection-empty" class="empty-copy">Select a point or choose a gap candidate.</div>
+          <div id="selection-detail" class="selection-detail hidden"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Gap Candidates</span>
+            <span id="gap-count" class="muted-pill">0</span>
+          </div>
+          <div id="gap-list" class="gap-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Clusters</span>
+            <span id="cluster-count" class="muted-pill">0</span>
+          </div>
+          <div id="cluster-list" class="cluster-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Issue Summary</span>
+          </div>
+          <div id="issue-list" class="issue-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <span>Nearest Neighbors</span>
+          </div>
+          <div id="neighbor-list" class="neighbor-list"></div>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
