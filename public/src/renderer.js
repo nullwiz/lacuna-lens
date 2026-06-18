@@ -27,6 +27,30 @@ void main() {
   outColor = vec4(v_color, alpha);
 }`;
 
+const LINE_VERTEX_SHADER = `#version 300 es
+in vec3 a_position;
+in vec3 a_color;
+in float a_alpha;
+uniform mat4 u_matrix;
+out vec3 v_color;
+out float v_alpha;
+
+void main() {
+  gl_Position = u_matrix * vec4(a_position, 1.0);
+  v_color = a_color;
+  v_alpha = a_alpha;
+}`;
+
+const LINE_FRAGMENT_SHADER = `#version 300 es
+precision mediump float;
+in vec3 v_color;
+in float v_alpha;
+out vec4 outColor;
+
+void main() {
+  outColor = vec4(v_color, v_alpha);
+}`;
+
 export class PointCloudRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -35,11 +59,17 @@ export class PointCloudRenderer {
     if (!this.gl) throw new Error("WebGL2 is not available in this browser.");
 
     this.program = createProgram(this.gl, VERTEX_SHADER, FRAGMENT_SHADER);
+    this.lineProgram = createProgram(this.gl, LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
     this.positionBuffer = this.gl.createBuffer();
     this.colorBuffer = this.gl.createBuffer();
+    this.linePositionBuffer = this.gl.createBuffer();
+    this.lineColorBuffer = this.gl.createBuffer();
+    this.lineAlphaBuffer = this.gl.createBuffer();
     this.count = 0;
+    this.lineCount = 0;
     this.positions = new Float32Array();
     this.colors = new Float32Array();
+    this.neighborGraph = [];
     this.pointSize = 4;
     this.rotation = { x: -0.42, y: 0.72 };
     this.pan = { x: 0, y: 0 };
@@ -54,10 +84,18 @@ export class PointCloudRenderer {
       position: this.gl.getAttribLocation(this.program, "a_position"),
       color: this.gl.getAttribLocation(this.program, "a_color")
     };
+    this.lineAttribs = {
+      position: this.gl.getAttribLocation(this.lineProgram, "a_position"),
+      color: this.gl.getAttribLocation(this.lineProgram, "a_color"),
+      alpha: this.gl.getAttribLocation(this.lineProgram, "a_alpha")
+    };
     this.uniforms = {
       matrix: this.gl.getUniformLocation(this.program, "u_matrix"),
       pointSize: this.gl.getUniformLocation(this.program, "u_pointSize"),
       pixelRatio: this.gl.getUniformLocation(this.program, "u_pixelRatio")
+    };
+    this.lineUniforms = {
+      matrix: this.gl.getUniformLocation(this.lineProgram, "u_matrix")
     };
 
     this.initEvents();
@@ -69,21 +107,24 @@ export class PointCloudRenderer {
     return {
       backend: this.backend,
       supportsPointSprites: true,
+      supportsNeighborEdges: true,
       supportsLod: true,
       picking: "cpu-projected"
     };
   }
 
-  setData(positions, colors) {
+  setData(positions, colors, neighborGraph = []) {
     const gl = this.gl;
     this.positions = positions;
     this.colors = colors;
+    this.neighborGraph = neighborGraph || [];
     this.count = positions.length / 3;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.positionBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
+    this.rebuildLineBuffers();
     this.fit();
     this.dirty = true;
   }
@@ -92,6 +133,7 @@ export class PointCloudRenderer {
     this.colors = colors;
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.colorBuffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, colors, this.gl.STATIC_DRAW);
+    this.rebuildLineBuffers();
     this.dirty = true;
   }
 
@@ -213,6 +255,8 @@ export class PointCloudRenderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);
 
+    this.drawLines(gl, matrix);
+
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(this.uniforms.matrix, false, matrix);
     gl.uniform1f(this.uniforms.pointSize, this.pointSize);
@@ -228,6 +272,68 @@ export class PointCloudRenderer {
 
     gl.drawArrays(gl.POINTS, 0, this.count);
     this.screenCache = [];
+  }
+
+  drawLines(gl, matrix) {
+    if (!this.lineCount) return;
+
+    gl.useProgram(this.lineProgram);
+    gl.uniformMatrix4fv(this.lineUniforms.matrix, false, matrix);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.linePositionBuffer);
+    gl.enableVertexAttribArray(this.lineAttribs.position);
+    gl.vertexAttribPointer(this.lineAttribs.position, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColorBuffer);
+    gl.enableVertexAttribArray(this.lineAttribs.color);
+    gl.vertexAttribPointer(this.lineAttribs.color, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineAlphaBuffer);
+    gl.enableVertexAttribArray(this.lineAttribs.alpha);
+    gl.vertexAttribPointer(this.lineAttribs.alpha, 1, gl.FLOAT, false, 0, 0);
+
+    gl.drawArrays(gl.LINES, 0, this.lineCount);
+  }
+
+  rebuildLineBuffers() {
+    const graph = this.neighborGraph || [];
+    const maxEdges = 90000;
+    const seen = new Set();
+    const positions = [];
+    const colors = [];
+    const alphas = [];
+
+    for (let i = 0; i < graph.length && seen.size < maxEdges; i += 1) {
+      const neighbors = graph[i] || [];
+      for (const neighbor of neighbors) {
+        const j = Number(neighbor.index);
+        if (!Number.isInteger(j) || j < 0 || j >= this.count || j === i) continue;
+        const a = Math.min(i, j);
+        const b = Math.max(i, j);
+        const key = `${a}:${b}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        pushPoint(positions, this.positions, a);
+        pushPoint(positions, this.positions, b);
+
+        const color = averageColor(this.colors, a, b);
+        colors.push(color[0], color[1], color[2], color[0], color[1], color[2]);
+
+        const similarity = Number.isFinite(neighbor.similarity) ? neighbor.similarity : 0.75;
+        const alpha = 0.035 + clamp01((similarity - 0.45) / 0.55) * 0.115;
+        alphas.push(alpha, alpha);
+      }
+    }
+
+    const gl = this.gl;
+    this.lineCount = positions.length / 3;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.linePositionBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineColorBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(colors), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.lineAlphaBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(alphas), gl.STATIC_DRAW);
   }
 
   currentMatrix() {
@@ -361,4 +467,24 @@ function transformPoint(m, p) {
     m[2] * x + m[6] * y + m[10] * z + m[14],
     m[3] * x + m[7] * y + m[11] * z + m[15]
   ];
+}
+
+function pushPoint(target, positions, index) {
+  target.push(
+    positions[index * 3],
+    positions[index * 3 + 1],
+    positions[index * 3 + 2]
+  );
+}
+
+function averageColor(colors, a, b) {
+  return [
+    (colors[a * 3] + colors[b * 3]) * 0.5,
+    (colors[a * 3 + 1] + colors[b * 3 + 1]) * 0.5,
+    (colors[a * 3 + 2] + colors[b * 3 + 2]) * 0.5
+  ];
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
 }

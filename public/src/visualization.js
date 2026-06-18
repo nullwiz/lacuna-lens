@@ -24,7 +24,7 @@ export class VisualizationEngine {
 
   setData(analysis) {
     const lod = analysis.lod || {};
-    this.renderer.setData(analysis.positions, analysis.colors);
+    this.renderer.setData(analysis.positions, analysis.colors, analysis.neighborGraph);
     return lod;
   }
 
